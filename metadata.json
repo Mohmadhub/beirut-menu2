@@ -1,0 +1,6 @@
+{
+  "name": "مطعم بيروت — Beirut Restaurant",
+  "description": "منصة المنيو الإلكتروني وطلب الطعام الاحترافية لمطعم بيروت في العراق",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
