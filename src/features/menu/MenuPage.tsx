@@ -210,57 +210,6 @@ export function MenuPage({
         </div>
       ) : (
         <div className="mx-auto max-w-4xl space-y-8 px-4 pt-4">
-          {branches.length > 0 && (
-            <div
-              data-testid="menu-branch-switcher"
-              className="rounded-[16px] border border-[#F1F1F1] bg-[#F9FAFB] p-3 sm:px-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#111827]">
-                  <MapPin className="h-3.5 w-3.5 text-[#C9182B]" aria-hidden="true" />
-                  <span>اختر فرع الطلب (البصرة):</span>
-                  {activeBranch && (
-                    <span className="text-[#C9182B]">{activeBranch.name}</span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    document
-                      .getElementById('basra-branches')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="text-[11px] font-bold text-[#C9182B] hover:underline"
-                >
-                  عرض العناوين وأرقام الاتصال
-                </button>
-              </div>
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                {branches.map((branch) => {
-                  const isSelected = activeBranch?.id === branch.id;
-                  return (
-                    <button
-                      key={branch.id}
-                      type="button"
-                      disabled={!branch.isOpen}
-                      onClick={() => setSelectedBranchId(branch.id)}
-                      className={`shrink-0 rounded-[10px] border px-3 py-1.5 text-xs font-bold transition-colors ${
-                        !branch.isOpen
-                          ? 'cursor-not-allowed border-[#E5E7EB] bg-white/60 text-[#9CA3AF]'
-                          : isSelected
-                            ? 'border-[#C9182B] bg-[#C9182B] text-white'
-                            : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#C9182B] hover:text-[#111827]'
-                      }`}
-                    >
-                      {branch.name}
-                      {!branch.isOpen ? ' (مغلق)' : ''}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {topBestSellers.length > 0 && (
             <BestSellersSection items={topBestSellers} onOpenDetail={onOpenProduct} />
           )}
@@ -296,12 +245,6 @@ export function MenuPage({
               </div>
             </section>
           ))}
-
-          <BranchesSection
-            branches={branches}
-            selectedBranchId={activeBranch?.id ?? null}
-            onSelectBranch={(branchId) => setSelectedBranchId(branchId)}
-          />
         </div>
       )}
     </main>

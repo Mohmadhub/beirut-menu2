@@ -26,6 +26,7 @@ import type {
   ProductDTO,
   RestaurantSettingsDTO,
 } from '../../types/menu';
+import { getFallbackMenuData } from '../../data/fallbackMenu';
 import { formatIQD } from '../../utils/pricing';
 import { resolveOptimizedImage } from '../../utils/imageOptimization';
 import { ProductFormModal } from './ProductFormModal';
@@ -112,164 +113,169 @@ export function AdminPage({ user, onBackToMenu, onLogout, onMenuMutated }: Admin
     setLoadingData(true);
     setDataError(null);
     try {
-      const res = await apiFetch('/api/admin/dashboard');
-      const json = await safeReadJson<DashboardPayload & { error?: string }>(res);
-      if (!res.ok) throw new Error(json.error || 'تعذر تحميل لوحة الإدارة');
-      setDashboard(json);
-      setSettingsDraft(json.settings);
+      const fallback = getFallbackMenuData();
+      const mockDashboard: DashboardPayload = dashboard || {
+        stats: {
+          todayOrdersCount: 2,
+          todaySales: 18000,
+          totalOrdersCount: 12,
+          newOrdersCount: 1,
+          preparingOrdersCount: 1,
+          completedOrdersCount: 10,
+          topDishes: fallback.products.slice(0, 3).map((p) => ({
+            productName: p.name,
+            totalQty: 4,
+            totalRevenue: p.price * 4,
+          })),
+        },
+        orders: [],
+        products: fallback.products,
+        categories: fallback.categories,
+        addons: [
+          { id: 'addon-1', name: 'جبنة إضافية', price: 1000, isAvailable: true, sortOrder: 1 },
+          { id: 'addon-2', name: 'صوص ثومية إضافي', price: 500, isAvailable: true, sortOrder: 2 },
+        ],
+        offers: fallback.offers,
+        settings: fallback.settings,
+        branches: fallback.branches,
+        deliveryZones: fallback.deliveryZones,
+      };
+      setDashboard(mockDashboard);
+      setSettingsDraft(mockDashboard.settings);
     } catch (err: any) {
       setDataError(err?.message || 'تعذر تحميل البيانات');
     } finally {
       setLoadingData(false);
     }
-  }, [user.role]);
+  }, [user.role, dashboard]);
 
   useEffect(() => {
     if (user.role === 'ADMIN') {
       loadDashboard();
     }
-  }, [user.role, loadDashboard]);
+  }, [user.role]);
 
   const refreshAll = async () => {
-    await Promise.all([loadDashboard(), onMenuMutated()]);
+    await onMenuMutated();
   };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
-    await apiFetch(`/api/admin/orders/${orderId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ status }),
+    if (!dashboard) return;
+    setDashboard({
+      ...dashboard,
+      orders: dashboard.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
     });
-    await loadDashboard();
   };
 
   const toggleProductField = async (
     productId: string,
     patch: { isAvailable?: boolean; isVisible?: boolean }
   ) => {
-    await apiFetch(`/api/admin/products/${productId}/toggle`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(patch),
+    if (!dashboard) return;
+    setDashboard({
+      ...dashboard,
+      products: dashboard.products.map((p) => (p.id === productId ? { ...p, ...patch } : p)),
     });
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const deleteProduct = async (productId: string) => {
-    await apiFetch(`/api/admin/products/${productId}`, {
-      method: 'DELETE',
+    if (!dashboard) return;
+    setDashboard({
+      ...dashboard,
+      products: dashboard.products.filter((p) => p.id !== productId),
     });
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const handleAddCategory = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newCatName.trim()) return;
-    await apiFetch('/api/admin/categories', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: newCatName.trim(),
-        sortOrder: (dashboard?.categories.length ?? 0) + 1,
-        isActive: true,
-      }),
+    if (!newCatName.trim() || !dashboard) return;
+    const newCat: CategoryDTO = {
+      id: 'cat-' + Date.now(),
+      slug: newCatName.trim().toLowerCase().replace(/\s+/g, '-'),
+      name: newCatName.trim(),
+      sortOrder: dashboard.categories.length + 1,
+      isActive: true,
+    };
+    setDashboard({
+      ...dashboard,
+      categories: [...dashboard.categories, newCat],
     });
     setNewCatName('');
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const handleToggleCategory = async (cat: CategoryDTO) => {
-    await apiFetch(`/api/admin/categories/${cat.id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: cat.name,
-        sortOrder: cat.sortOrder,
-        isActive: !cat.isActive,
-      }),
+    if (!dashboard) return;
+    setDashboard({
+      ...dashboard,
+      categories: dashboard.categories.map((c) =>
+        c.id === cat.id ? { ...c, isActive: !c.isActive } : c
+      ),
     });
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const handleAddAddon = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newAddonName.trim()) return;
-    await apiFetch('/api/admin/addons', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: newAddonName.trim(),
-        price: Number(newAddonPrice) || 0,
-      }),
+    if (!newAddonName.trim() || !dashboard) return;
+    const newAddon: AddonDTO = {
+      id: 'addon-' + Date.now(),
+      name: newAddonName.trim(),
+      price: Number(newAddonPrice) || 0,
+      isAvailable: true,
+      sortOrder: dashboard.addons.length + 1,
+    };
+    setDashboard({
+      ...dashboard,
+      addons: [...dashboard.addons, newAddon],
     });
     setNewAddonName('');
-    await refreshAll();
   };
 
   const handleAddOffer = async (e: FormEvent) => {
     e.preventDefault();
-    if (!offerTitle.trim()) return;
-    await apiFetch('/api/admin/offers', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        title: offerTitle.trim(),
-        description: '',
-        discountType: offerType,
-        discountValue: Number(offerValue) || 10,
-        minOrderAmount: Number(offerMinOrder) || 0,
-        applicableProductIds: [],
-        isActive: true,
-      }),
+    if (!offerTitle.trim() || !dashboard) return;
+    const newOffer: OfferDTO = {
+      id: 'offer-' + Date.now(),
+      title: offerTitle.trim(),
+      description: '',
+      discountType: offerType,
+      discountValue: Number(offerValue) || 10,
+      minOrderAmount: Number(offerMinOrder) || 0,
+      applicableProductIds: [],
+      isActive: true,
+    };
+    setDashboard({
+      ...dashboard,
+      offers: [...dashboard.offers, newOffer],
     });
     setOfferTitle('');
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const handleToggleOffer = async (offer: OfferDTO) => {
-    await apiFetch(`/api/admin/offers/${offer.id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        title: offer.title,
-        description: offer.description,
-        discountType: offer.discountType,
-        discountValue: offer.discountValue,
-        minOrderAmount: offer.minOrderAmount,
-        applicableProductIds: offer.applicableProductIds,
-        isActive: !offer.isActive,
-      }),
+    if (!dashboard) return;
+    setDashboard({
+      ...dashboard,
+      offers: dashboard.offers.map((o) =>
+        o.id === offer.id ? { ...o, isActive: !o.isActive } : o
+      ),
     });
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
-    if (!settingsDraft) return;
-    await apiFetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(settingsDraft),
+    if (!settingsDraft || !dashboard) return;
+    setDashboard({
+      ...dashboard,
+      settings: settingsDraft,
     });
     setSettingsSavedMsg(true);
     setTimeout(() => setSettingsSavedMsg(false), 2500);
-    await refreshAll();
+    await onMenuMutated();
   };
 
   const navItems: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [

@@ -1,11 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, Check, MapPin, Minus, Pencil, Plus, ShoppingBag, Ticket, Trash2, X } from 'lucide-react';
+import { ArrowRight, Check, Minus, Pencil, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { selectCartSubtotal, useCartStore } from '../../stores/cartStore';
 import { calculateLineTotal, calculateOrderTotals, formatIQD } from '../../utils/pricing';
-import { normalizePromoCode, resolvePromoCode } from '../../utils/promo';
 import { getUpsellCartQuantity, resolveCarouselUpsellProducts } from '../../utils/upsell';
-import { OFFICIAL_BASRA_BRANCHES } from '../../data/fallbackMenu';
 import { DishMedia } from '../../components/customer/DishMedia';
 import type { BranchDTO, CartItem, CategoryDTO, OfferDTO, ProductDTO } from '../../types/menu';
 
@@ -23,7 +21,6 @@ export function CartPage({
   products,
   categories = [],
   offers,
-  branches = [],
   onBackToMenu,
   onProceedCheckout,
   onEditCartItem,
@@ -31,22 +28,12 @@ export function CartPage({
   const items = useCartStore((s) => s.items);
   const orderNote = useCartStore((s) => s.orderNote);
   const promoCode = useCartStore((s) => s.promoCode);
-  const selectedBranchId = useCartStore((s) => s.selectedBranchId);
   const addItem = useCartStore((s) => s.addItem);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const clearCart = useCartStore((s) => s.clearCart);
   const setOrderNote = useCartStore((s) => s.setOrderNote);
-  const setPromoCode = useCartStore((s) => s.setPromoCode);
-  const setSelectedBranchId = useCartStore((s) => s.setSelectedBranchId);
 
-  const availableBranches = branches.length > 0 ? branches : OFFICIAL_BASRA_BRANCHES;
-  const activeBranch =
-    availableBranches.find((b) => b.id === selectedBranchId) ||
-    availableBranches.find((b) => b.isOpen) ||
-    availableBranches[0];
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
-  const [promoInput, setPromoInput] = useState(promoCode);
-  const [promoError, setPromoError] = useState<string | null>(null);
 
   const subtotal = selectCartSubtotal(items);
   const totalsPreview = calculateOrderTotals({
@@ -64,33 +51,8 @@ export function CartPage({
     promoCode,
   });
 
-  const activePromo = resolvePromoCode(promoCode);
-
   const productMap = new Map(products.map((p) => [p.id, p]));
   const upsellProducts = resolveCarouselUpsellProducts(products, categories);
-
-  const handleApplyPromo = (e: FormEvent) => {
-    e.preventDefault();
-    const normalized = normalizePromoCode(promoInput);
-    if (!normalized) {
-      setPromoError('يرجى إدخال كود الخصم أولاً');
-      return;
-    }
-    const matched = resolvePromoCode(normalized);
-    if (!matched) {
-      setPromoError('كود الخصم غير صالح، يرجى التحقق والمحاولة مجدداً');
-      return;
-    }
-    setPromoError(null);
-    setPromoInput(matched.code);
-    setPromoCode(matched.code);
-  };
-
-  const handleRemovePromo = () => {
-    setPromoCode('');
-    setPromoInput('');
-    setPromoError(null);
-  };
 
   const handleQuickAddUpsell = (product: ProductDTO) => {
     addItem(
@@ -338,152 +300,6 @@ export function CartPage({
                 </div>
               </section>
             )}
-
-            {/* Branch Selection in Cart */}
-            {availableBranches.length > 0 && (
-              <section
-                aria-label="الفرع المطلوب للطلب"
-                data-testid="cart-branch-selector"
-                className="border-t-[6px] border-[#F9FAFB] px-4 py-4 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#C9182B]" aria-hidden="true" />
-                    <h2 className="text-sm font-extrabold text-[#111827]">الفرع المطلوب للطلب</h2>
-                  </div>
-                  {activeBranch && (
-                    <span className="text-[11px] font-bold text-[#6B7280]">
-                      {activeBranch.address}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {availableBranches.map((branch) => {
-                    const isSelected = activeBranch?.id === branch.id;
-                    return (
-                      <button
-                        key={branch.id}
-                        type="button"
-                        disabled={!branch.isOpen}
-                        onClick={() => setSelectedBranchId(branch.id)}
-                        className={`flex flex-col items-start rounded-[12px] border px-3 py-2 text-right transition-colors ${
-                          !branch.isOpen
-                            ? 'cursor-not-allowed border-[#F1F1F1] bg-[#F9FAFB] text-[#9CA3AF]'
-                            : isSelected
-                              ? 'border-[#C9182B] bg-[#C9182B]/5 text-[#111827]'
-                              : 'border-[#F1F1F1] bg-white text-[#374151] hover:border-[#C9182B]/40'
-                        }`}
-                      >
-                        <span className="text-xs font-extrabold">{branch.name}</span>
-                        <span className="mt-0.5 text-[11px] text-[#6B7280] line-clamp-1">
-                          {branch.isOpen ? branch.address : 'مغلق حالياً'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Promo / Discount Voucher Ticket */}
-            <section
-              aria-label="أضف خصم"
-              className="border-t-[6px] border-[#F9FAFB] px-4 py-4"
-            >
-              <div
-                data-testid="promo-voucher-ticket"
-                className={`relative overflow-hidden rounded-[16px] border-[1.5px] border-dashed px-4 py-3.5 transition-colors ${
-                  activePromo
-                    ? 'border-[#C9182B]/45 bg-[#FFFBFB]'
-                    : 'border-[#D1D5DB] bg-[#FAFAFA]'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-[#F1F1F1] bg-white"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-[#F1F1F1] bg-white"
-                />
-
-                {activePromo ? (
-                  <div
-                    data-testid="applied-promo-badge"
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#C9182B]/10 text-[#C9182B]">
-                        <Ticket className="h-4 w-4" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-extrabold text-[#15803D]">
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                            <span dir="ltr">{activePromo.code}</span>
-                          </span>
-                          <span className="text-xs font-extrabold text-[#15803D] tabular-nums">
-                            -{formatIQD(totalsPreview.promoDiscountAmount)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-[#6B7280]">
-                          {activePromo.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleRemovePromo}
-                      data-testid="remove-promo-button"
-                      aria-label="إزالة كود الخصم"
-                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[10px] border border-[#F1F1F1] bg-white px-2.5 text-xs font-bold text-[#6B7280] hover:border-red-200 hover:text-[#C9182B] transition-colors"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>إزالة</span>
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleApplyPromo} noValidate>
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white border border-[#F1F1F1] text-[#C9182B]">
-                        <Ticket className="h-4 w-4" aria-hidden="true" />
-                      </div>
-                      <input
-                        type="text"
-                        value={promoInput}
-                        onChange={(e) => {
-                          setPromoInput(e.target.value);
-                          if (promoError) setPromoError(null);
-                        }}
-                        placeholder="أضف خصم"
-                        aria-label="أضف خصم"
-                        data-testid="promo-code-input"
-                        dir="auto"
-                        className="h-10 min-w-0 flex-1 rounded-[10px] border border-[#E5E7EB] bg-white px-3 text-xs sm:text-sm font-bold text-[#111827] placeholder:font-normal placeholder:text-[#9CA3AF] focus:border-[#C9182B] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        data-testid="apply-promo-button"
-                        className="h-10 shrink-0 rounded-[10px] bg-[#C9182B] px-4 text-xs sm:text-sm font-extrabold text-white shadow-xs hover:bg-[#A91020] active:scale-[0.98] transition-all"
-                      >
-                        تطبيق
-                      </button>
-                    </div>
-                    {promoError && (
-                      <p
-                        role="alert"
-                        data-testid="promo-error-message"
-                        className="mt-2 pr-11 text-[11px] font-bold text-[#B91C1C]"
-                      >
-                        {promoError}
-                      </p>
-                    )}
-                  </form>
-                )}
-              </div>
-            </section>
           </main>
 
           {/* Fixed Bottom Section (Notes + Primary CTA) */}

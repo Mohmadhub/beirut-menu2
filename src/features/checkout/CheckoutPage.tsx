@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, Check, Clock, Copy, ExternalLink, MapPin, Phone, Store, UtensilsCrossed } from 'lucide-react';
+import { ArrowRight, Check, Clock, Copy, ExternalLink, MapPin, Phone, Store, Ticket, UtensilsCrossed, X } from 'lucide-react';
 import { createOrderSchema, type CreateOrderInput } from '../../schemas/order';
 import { selectCartSubtotal, useCartStore } from '../../stores/cartStore';
 import {
@@ -12,7 +12,14 @@ import {
   resolveDefaultZoneIdForBranch,
   resolveZonesForBranch,
 } from '../../utils/deliveryZones';
-import { calculateLineTotal, calculateOrderTotals, formatIQD } from '../../utils/pricing';
+import {
+  calculateLineTotal,
+  calculateOrderTotals,
+  formatIQD,
+  buildWhatsAppOrderMessage,
+  buildWhatsAppUrl,
+} from '../../utils/pricing';
+import { normalizePromoCode, resolvePromoCode } from '../../utils/promo';
 import { CheckoutCelebration } from '../../components/customer/CheckoutCelebration';
 import { DeliveryZoneDropdown } from '../../components/customer/DeliveryZoneDropdown';
 import { useRestaurantStatus } from '../../hooks/useRestaurantStatus';
@@ -35,11 +42,41 @@ export function CheckoutPage({
   const promoCode = useCartStore((s) => s.promoCode);
   const selectedBranchId = useCartStore((s) => s.selectedBranchId);
   const setSelectedBranchId = useCartStore((s) => s.setSelectedBranchId);
+  const setPromoCode = useCartStore((s) => s.setPromoCode);
   const clearCart = useCartStore((s) => s.clearCart);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderDTO | null>(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [promoInput, setPromoInput] = useState(promoCode);
+  const [promoError, setPromoError] = useState<string | null>(null);
+
+  const activePromo = resolvePromoCode(promoCode);
+
+  const handleApplyPromo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizePromoCode(promoInput);
+    if (!normalized) {
+      setPromoError('يرجى إدخال كود الخصم أولاً');
+      return;
+    }
+    const matched = resolvePromoCode(normalized);
+    if (!matched) {
+      setPromoError('كود الخصم غير صالح، يرجى التحقق والمحاولة مجدداً');
+      return;
+    }
+    setPromoError(null);
+    setPromoInput(matched.code);
+    setPromoCode(matched.code);
+    setValue('promoCode', matched.code);
+  };
+
+  const handleRemovePromo = () => {
+    setPromoCode('');
+    setPromoInput('');
+    setPromoError(null);
+    setValue('promoCode', '');
+  };
 
   const settings = menuData?.settings;
   const liveStatus = useRestaurantStatus({ adminIsOpen: settings?.isOpen });
@@ -169,30 +206,92 @@ export function CheckoutPage({
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const payload: CreateOrderInput = {
-        ...formData,
-        promoCode: promoCode || '',
-        items: items.map((i) => ({
-          productId: i.productId,
-          variantId: i.variantId ?? null,
-          addonIds: i.addons.map((a) => a.id),
-          quantity: i.quantity,
-          notes: i.notes,
-        })),
-      };
+      await new Promise((r) => setTimeout(r, 200));
+      const orderNumber = 'BR-' + Math.floor(100000 + Math.random() * 900000);
+      const branch = branches.find((b) => b.id === formData.branchId) || activeBranch || branches[0];
+      const zone = branchZones.find((z) => z.id === formData.deliveryZoneId) || selectedZone;
 
-      const res = await apiFetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const orderItemsList = items.map((i) => ({
+        id: 'item-' + Math.random().toString(36).slice(2, 9),
+        orderId: 'order-' + orderNumber,
+        productId: i.productId,
+        productName: i.name,
+        variantName: i.variantName || '',
+        unitPrice: i.unitPrice,
+        addonsTotal: i.addons.reduce((sum, a) => sum + a.price, 0),
+        quantity: i.quantity,
+        lineTotal: calculateLineTotal(
+          i.unitPrice,
+          i.addons.map((a) => a.price),
+          i.quantity
+        ),
+        notes: i.notes || '',
+        addons: i.addons.map((a) => ({
+          id: a.id,
+          addonName: a.name,
+          addonPrice: a.price,
+        })),
+      }));
+
+      const whatsappMsg = buildWhatsAppOrderMessage({
+        orderNumber,
+        customerName: formData.customerName,
+        customerPhone: formData.customerPhone,
+        fulfillmentType: formData.fulfillmentType,
+        paymentMethod: formData.paymentMethod,
+        branchName: branch?.name || undefined,
+        deliveryZoneName: zone?.name || undefined,
+        deliveryAddress: formData.deliveryAddress || undefined,
+        nearestLandmark: formData.nearestLandmark || undefined,
+        deliveryNotes: formData.deliveryNotes || undefined,
+        pickupTime: formData.pickupTime || undefined,
+        tableNumber: formData.tableNumber || undefined,
+        items: orderItemsList.map((item) => ({
+          productName: item.productName,
+          variantName: item.variantName || undefined,
+          quantity: item.quantity,
+          lineTotal: item.lineTotal,
+          addons: item.addons.map((a) => ({ addonName: a.addonName, addonPrice: a.addonPrice })),
+          notes: item.notes || undefined,
+        })),
+        subtotal,
+        deliveryFee: totalsPreview.deliveryFee,
+        discountAmount: totalsPreview.discountAmount,
+        appliedOfferTitle: totalsPreview.appliedOfferTitle || undefined,
+        totalAmount: totalsPreview.totalAmount,
       });
 
-      const data = await safeReadJson<{ order?: OrderDTO; error?: string }>(res);
-      if (!res.ok || !data.order) {
-        throw new Error(data.error || 'تعذر إرسال الطلب، يرجى المحاولة مجدداً');
-      }
+      const whatsappTargetPhone = branch?.whatsappNumber || branch?.phone || settings?.whatsappNumber || '9647806559944';
+      const whatsappUrl = buildWhatsAppUrl(whatsappTargetPhone, whatsappMsg);
 
-      setConfirmedOrder(data.order);
+      const orderDto: OrderDTO = {
+        id: 'order-' + orderNumber,
+        orderNumber,
+        customerName: formData.customerName,
+        customerPhone: formData.customerPhone,
+        fulfillmentType: formData.fulfillmentType,
+        paymentMethod: formData.paymentMethod,
+        status: 'new',
+        branchId: branch?.id || null,
+        branchName: branch?.name || '',
+        deliveryZoneName: zone?.name || '',
+        deliveryAddress: formData.deliveryAddress || '',
+        nearestLandmark: formData.nearestLandmark || '',
+        deliveryNotes: formData.deliveryNotes || '',
+        pickupTime: formData.pickupTime || '',
+        tableNumber: formData.tableNumber || '',
+        subtotal,
+        deliveryFee: totalsPreview.deliveryFee,
+        discountAmount: totalsPreview.discountAmount,
+        totalAmount: totalsPreview.totalAmount,
+        appliedOfferTitle: totalsPreview.appliedOfferTitle || '',
+        createdAt: new Date().toISOString(),
+        items: orderItemsList,
+        whatsappMessage: whatsappMsg,
+        whatsappUrl,
+      };
+
+      setConfirmedOrder(orderDto);
       clearCart();
     } catch (err: any) {
       setSubmitError(err?.message || 'حدث خطأ غير متوقع أثناء إرسال الطلب');
@@ -640,6 +739,105 @@ export function CheckoutPage({
                   className="accent-[#C9182B]"
                 />
               </label>
+            )}
+          </div>
+        </section>
+
+        {/* Promo / Discount Voucher Ticket */}
+        <section
+          aria-label="أضف خصم"
+          className="rounded-[16px] border border-[#F1F1F1] bg-white p-4 sm:p-5 shadow-[0_4px_20px_rgba(0,0,0,0.04)]"
+        >
+          <div
+            data-testid="promo-voucher-ticket"
+            className={`relative overflow-hidden rounded-[16px] border-[1.5px] border-dashed px-4 py-3.5 transition-colors ${
+              activePromo
+                ? 'border-[#C9182B]/45 bg-[#FFFBFB]'
+                : 'border-[#D1D5DB] bg-[#FAFAFA]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-[#F1F1F1] bg-white"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-[#F1F1F1] bg-white"
+            />
+
+            {activePromo ? (
+              <div
+                data-testid="applied-promo-badge"
+                className="flex items-center justify-between gap-2"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#C9182B]/10 text-[#C9182B]">
+                    <Ticket className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-extrabold text-[#15803D]">
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                        <span dir="ltr">{activePromo.code}</span>
+                      </span>
+                      <span className="text-xs font-extrabold text-[#15803D] tabular-nums">
+                        -{formatIQD(totalsPreview.promoDiscountAmount)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                      {activePromo.description}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRemovePromo}
+                  data-testid="remove-promo-button"
+                  aria-label="إزالة كود الخصم"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[10px] border border-[#F1F1F1] bg-white px-2.5 text-xs font-bold text-[#6B7280] hover:border-red-200 hover:text-[#C9182B] transition-colors"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>إزالة</span>
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyPromo} noValidate>
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white border border-[#F1F1F1] text-[#C9182B]">
+                    <Ticket className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => {
+                      setPromoInput(e.target.value);
+                      if (promoError) setPromoError(null);
+                    }}
+                    placeholder="أضف خصم"
+                    aria-label="أضف خصم"
+                    data-testid="promo-code-input"
+                    dir="auto"
+                    className="h-10 min-w-0 flex-1 rounded-[10px] border border-[#E5E7EB] bg-white px-3 text-xs sm:text-sm font-bold text-[#111827] placeholder:font-normal placeholder:text-[#9CA3AF] focus:border-[#C9182B] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="apply-promo-button"
+                    className="h-10 shrink-0 rounded-[10px] bg-[#C9182B] px-4 text-xs sm:text-sm font-extrabold text-white shadow-xs hover:bg-[#A91020] active:scale-[0.98] transition-all"
+                  >
+                    تطبيق
+                  </button>
+                </div>
+                {promoError && (
+                  <p
+                    role="alert"
+                    data-testid="promo-error-message"
+                    className="mt-2 pr-11 text-[11px] font-bold text-[#B91C1C]"
+                  >
+                    {promoError}
+                  </p>
+                )}
+              </form>
             )}
           </div>
         </section>
