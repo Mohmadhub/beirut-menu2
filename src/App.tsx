@@ -5,6 +5,7 @@ import { BottomCartBar } from './components/customer/BottomCartBar';
 import { MenuPage } from './features/menu/MenuPage';
 import { useMenuData } from './hooks/useMenuData';
 import { useAuth } from './hooks/useAuth';
+import { useCartStore } from './stores/cartStore';
 import type { CartItem, ProductDTO } from './types/menu';
 
 const ProductDetailSheet = lazy(() =>
@@ -72,6 +73,20 @@ export default function App() {
     logout,
     clearError: clearAuthError,
   } = useAuth();
+
+  useEffect(() => {
+    useCartStore.getState().clearCart();
+    try {
+      const raw = localStorage.getItem('beirut-restaurant-cart-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.state) {
+          parsed.state.items = [];
+          localStorage.setItem('beirut-restaurant-cart-v1', JSON.stringify(parsed));
+        }
+      }
+    } catch {}
+  }, []);
 
   const navigate = useCallback(
     (next: AppRoute, options?: { replace?: boolean }) => {

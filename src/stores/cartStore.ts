@@ -154,7 +154,6 @@ export const useCartStore = create<CartState>()(
     {
       name: 'beirut-restaurant-cart-v1',
       partialize: (state) => ({
-        items: state.items,
         orderNote: state.orderNote,
         promoCode: state.promoCode,
         selectedBranchId: state.selectedBranchId,
